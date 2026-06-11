@@ -1,0 +1,126 @@
+{
+  "version": "1.0",
+  "project": {
+    "name": "todo-app",
+    "version": "1.0.0",
+    "description": "Full-stack to-do application with a vanilla HTML/CSS/JS frontend served by a FastAPI backend with SQLite storage."
+  },
+  "files": {
+    "backend/main.py": {
+      "language": "python",
+      "purpose": "FastAPI application with SQLite-backed CRUD API for todos, also serves the frontend as static files.",
+      "exports": ["app", "TodoIn"],
+      "content": "import os\nimport sqlite3\n\nimport uvicorn\nfrom fastapi import FastAPI, HTTPException\nfrom fastapi.staticfiles import StaticFiles\nfrom pydantic import BaseModel\n\nDB_PATH = \"todos.db\"\n\n\ndef get_conn():\n    conn = sqlite3.connect(DB_PATH, check_same_thread=False)\n    conn.row_factory = sqlite3.Row\n    return conn\n\n\ndef init_db():\n    conn = get_conn()\n    conn.execute(\n        \"CREATE TABLE IF NOT EXISTS todos (\"\n        \"id INTEGER PRIMARY KEY AUTOINCREMENT, \"\n        \"title TEXT NOT NULL, \"\n        \"completed INTEGER NOT NULL DEFAULT 0, \"\n        \"created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)\"\n    )\n    conn.commit()\n    conn.close()\n\n\nclass TodoIn(BaseModel):\n    title: str\n    completed: bool = False\n\n\napp = FastAPI(title=\"To-Do API\", version=\"1.0.0\")\ninit_db()\n\n\n@app.get(\"/api/todos\")\ndef list_todos():\n    conn = get_conn()\n    rows = conn.execute(\"SELECT * FROM todos ORDER BY id DESC\").fetchall()\n    conn.close()\n    return [dict(row) for row in rows]\n\n\n@app.post(\"/api/todos\", status_code=201)\ndef create_todo(todo: TodoIn):\n    conn = get_conn()\n    cur = conn.execute(\n        \"INSERT INTO todos (title, completed) VALUES (?, ?)\",\n        (todo.title, int(todo.completed)),\n    )\n    conn.commit()\n    row = conn.execute(\"SELECT * FROM todos WHERE id = ?\", (cur.lastrowid,)).fetchone()\n    conn.close()\n    return dict(row)\n\n\n@app.put(\"/api/todos/{todo_id}\")\ndef update_todo(todo_id: int, todo: TodoIn):\n    conn = get_conn()\n    cur = conn.execute(\n        \"UPDATE todos SET title = ?, completed = ? WHERE id = ?\",\n        (todo.title, int(todo.completed), todo_id),\n    )\n    conn.commit()\n    if cur.rowcount == 0:\n        conn.close()\n        raise HTTPException(status_code=404, detail=\"Todo not found\")\n    row = conn.execute(\"SELECT * FROM todos WHERE id = ?\", (todo_id,)).fetchone()\n    conn.close()\n    return dict(row)\n\n\n@app.delete(\"/api/todos/{todo_id}\", status_code=204)\ndef delete_todo(todo_id: int):\n    conn = get_conn()\n    cur = conn.execute(\"DELETE FROM todos WHERE id = ?\", (todo_id,))\n    conn.commit()\n    conn.close()\n    if cur.rowcount == 0:\n        raise HTTPException(status_code=404, detail=\"Todo not found\")\n\n\napp.mount(\"/\", StaticFiles(directory=\"frontend\", html=True), name=\"frontend\")\n\n\nif __name__ == \"__main__\":\n    port = int(os.environ.get(\"PORT\", \"8000\"))\n    uvicorn.run(app, host=\"0.0.0.0\", port=port)\n"
+    },
+    "frontend/index.html": {
+      "language": "html",
+      "purpose": "Single-page UI for the to-do list.",
+      "exports": [],
+      "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>To-Do List</title>\n  <link rel=\"stylesheet\" href=\"style.css\" />\n</head>\n<body>\n  <main class=\"container\">\n    <h1>To-Do List</h1>\n    <form id=\"todo-form\">\n      <input id=\"todo-input\" type=\"text\" placeholder=\"What needs to be done?\" autocomplete=\"off\" required />\n      <button type=\"submit\">Add</button>\n    </form>\n    <ul id=\"todo-list\"></ul>\n    <p id=\"counter\"></p>\n  </main>\n  <script src=\"app.js\"></script>\n</body>\n</html>\n"
+    },
+    "frontend/style.css": {
+      "language": "css",
+      "purpose": "Styling for the to-do list UI.",
+      "exports": [],
+      "content": "* {\n  box-sizing: border-box;\n  margin: 0;\n  padding: 0;\n}\n\nbody {\n  font-family: system-ui, -apple-system, sans-serif;\n  background: #f1f5f9;\n  color: #0f172a;\n  min-height: 100vh;\n  display: flex;\n  justify-content: center;\n  padding-top: 10vh;\n}\n\n.container {\n  width: 100%;\n  max-width: 480px;\n  height: fit-content;\n  background: #ffffff;\n  border-radius: 12px;\n  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);\n  padding: 32px;\n}\n\nh1 {\n  font-size: 1.5rem;\n  margin-bottom: 20px;\n}\n\n#todo-form {\n  display: flex;\n  gap: 8px;\n  margin-bottom: 20px;\n}\n\n#todo-input {\n  flex: 1;\n  padding: 10px 12px;\n  border: 1px solid #cbd5e1;\n  border-radius: 8px;\n  font-size: 0.95rem;\n}\n\n#todo-form button {\n  padding: 10px 18px;\n  border: none;\n  border-radius: 8px;\n  background: #4f46e5;\n  color: #ffffff;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n#todo-form button:hover {\n  background: #4338ca;\n}\n\n#todo-list {\n  list-style: none;\n}\n\n#todo-list li {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 4px;\n  border-bottom: 1px solid #e2e8f0;\n}\n\n#todo-list li.done span {\n  text-decoration: line-through;\n  color: #94a3b8;\n}\n\n#todo-list span {\n  flex: 1;\n}\n\n.delete {\n  border: none;\n  background: none;\n  color: #ef4444;\n  cursor: pointer;\n  font-size: 1rem;\n}\n\n#counter {\n  margin-top: 16px;\n  font-size: 0.85rem;\n  color: #64748b;\n}\n"
+    },
+    "frontend/app.js": {
+      "language": "javascript",
+      "purpose": "Frontend logic: fetches, renders, creates, toggles, and deletes todos via the backend API.",
+      "exports": [],
+      "content": "const API = \"/api/todos\";\n\nconst form = document.getElementById(\"todo-form\");\nconst input = document.getElementById(\"todo-input\");\nconst list = document.getElementById(\"todo-list\");\nconst counter = document.getElementById(\"counter\");\n\nasync function fetchTodos() {\n  const res = await fetch(API);\n  const todos = await res.json();\n  render(todos);\n}\n\nfunction render(todos) {\n  list.innerHTML = \"\";\n  todos.forEach((todo) => {\n    const li = document.createElement(\"li\");\n    if (todo.completed) {\n      li.className = \"done\";\n    }\n\n    const checkbox = document.createElement(\"input\");\n    checkbox.type = \"checkbox\";\n    checkbox.checked = Boolean(todo.completed);\n    checkbox.addEventListener(\"change\", () => toggleTodo(todo));\n\n    const span = document.createElement(\"span\");\n    span.textContent = todo.title;\n\n    const del = document.createElement(\"button\");\n    del.textContent = \"x\";\n    del.className = \"delete\";\n    del.addEventListener(\"click\", () => deleteTodo(todo.id));\n\n    li.append(checkbox, span, del);\n    list.appendChild(li);\n  });\n\n  const open = todos.filter((t) => !t.completed).length;\n  counter.textContent = open + \" open / \" + todos.length + \" total\";\n}\n\nasync function addTodo(title) {\n  await fetch(API, {\n    method: \"POST\",\n    headers: { \"Content-Type\": \"application/json\" },\n    body: JSON.stringify({ title: title, completed: false }),\n  });\n  fetchTodos();\n}\n\nasync function toggleTodo(todo) {\n  await fetch(API + \"/\" + todo.id, {\n    method: \"PUT\",\n    headers: { \"Content-Type\": \"application/json\" },\n    body: JSON.stringify({ title: todo.title, completed: !todo.completed }),\n  });\n  fetchTodos();\n}\n\nasync function deleteTodo(id) {\n  await fetch(API + \"/\" + id, { method: \"DELETE\" });\n  fetchTodos();\n}\n\nform.addEventListener(\"submit\", (event) => {\n  event.preventDefault();\n  const title = input.value.trim();\n  if (title) {\n    addTodo(title);\n    input.value = \"\";\n  }\n});\n\nfetchTodos();\n"
+    },
+    "requirements.txt": {
+      "language": "other",
+      "purpose": "Python dependency manifest.",
+      "exports": [],
+      "content": "fastapi>=0.110\nuvicorn>=0.29\npydantic>=2.0\n"
+    },
+    ".env.example": {
+      "language": "other",
+      "purpose": "Example environment variables.",
+      "exports": [],
+      "content": "PORT=8000\n"
+    },
+    "README.md": {
+      "language": "markdown",
+      "purpose": "Setup and usage instructions.",
+      "exports": [],
+      "content": "# To-Do Application\n\nFull-stack to-do app: vanilla HTML/CSS/JS frontend served by a FastAPI backend with SQLite storage.\n\n## Setup\n\n    python -m venv .venv\n    source .venv/bin/activate\n    pip install -r requirements.txt\n\n## Run\n\nFrom the project root:\n\n    python backend/main.py\n\nThen open http://localhost:8000\n\nThe SQLite database file (todos.db) is created automatically on first start.\n\n## API\n\n| Method | Route | Description |\n|---|---|---|\n| GET | /api/todos | List all todos |\n| POST | /api/todos | Create a todo |\n| PUT | /api/todos/{id} | Update a todo |\n| DELETE | /api/todos/{id} | Delete a todo |\n"
+    }
+  },
+  "directories": ["backend", "frontend"],
+  "dependencies": {
+    "pip": ["fastapi>=0.110", "uvicorn>=0.29", "pydantic>=2.0"]
+  },
+  "apis": [
+    {
+      "name": "List Todos",
+      "route": "/api/todos",
+      "method": "GET",
+      "auth": false,
+      "description": "Returns all todos, newest first.",
+      "request_body": {},
+      "response": [{"id": "int", "title": "string", "completed": "int", "created_at": "string"}]
+    },
+    {
+      "name": "Create Todo",
+      "route": "/api/todos",
+      "method": "POST",
+      "auth": false,
+      "description": "Creates a new todo.",
+      "request_body": {"title": "string", "completed": "bool"},
+      "response": {"id": "int", "title": "string", "completed": "int", "created_at": "string"}
+    },
+    {
+      "name": "Update Todo",
+      "route": "/api/todos/{todo_id}",
+      "method": "PUT",
+      "auth": false,
+      "description": "Updates a todo's title and completed state; 404 if not found.",
+      "request_body": {"title": "string", "completed": "bool"},
+      "response": {"id": "int", "title": "string", "completed": "int", "created_at": "string"}
+    },
+    {
+      "name": "Delete Todo",
+      "route": "/api/todos/{todo_id}",
+      "method": "DELETE",
+      "auth": false,
+      "description": "Deletes a todo; 404 if not found.",
+      "request_body": {},
+      "response": {}
+    }
+  ],
+  "database": {
+    "engine": "sqlite",
+    "tables": [
+      {
+        "name": "todos",
+        "columns": [
+          {"name": "id", "type": "integer", "nullable": false, "primary_key": true, "unique": true, "default": null},
+          {"name": "title", "type": "text", "nullable": false, "primary_key": false, "unique": false, "default": null},
+          {"name": "completed", "type": "integer", "nullable": false, "primary_key": false, "unique": false, "default": "0"},
+          {"name": "created_at", "type": "text", "nullable": false, "primary_key": false, "unique": false, "default": "CURRENT_TIMESTAMP"}
+        ]
+      }
+    ]
+  },
+  "relationships": [
+    {"source": "frontend/index.html", "target": "frontend/app.js", "type": "imports"},
+    {"source": "frontend/index.html", "target": "frontend/style.css", "type": "imports"},
+    {"source": "frontend/app.js", "target": "backend/main.py", "type": "calls"},
+    {"source": "backend/main.py", "target": "frontend/index.html", "type": "reads"}
+  ],
+  "environment": {
+    "PORT": {"required": false, "description": "Port the server listens on.", "example": "8000"}
+  },
+  "execution": {
+    "entryPoints": ["backend/main.py"]
+  },
+  "metadata": {
+    "build_commands": ["pip install -r requirements.txt"],
+    "run_command": "python backend/main.py",
+    "test_command": "",
+    "docker": {"base_image": "python:3.12-slim", "expose_port": 8000}
+  }
+}
